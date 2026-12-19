@@ -1,0 +1,6 @@
+{
+  "name": "The Nativity: A Christmas Story in 3D",
+  "description": "An interactive 3D Nativity story experience through 7 reverent scenes with full 360-degree exploration, procedural audio, and historical hotspots.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

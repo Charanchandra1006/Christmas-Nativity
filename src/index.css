@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-serif-display: 'Cinzel', 'Noto Sans Telugu', Georgia, 'Times New Roman', serif;
+    --font-sans-body: 'Plus Jakarta Sans', 'Noto Sans Telugu', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    background-color: #060a16;
+    color: #f8f4ea;
+    font-family: var(--font-sans-body);
+  }
+}
+
+.font-display {
+  font-family: var(--font-serif-display);
+}
+
+.font-body {
+  font-family: var(--font-sans-body);
+}
+
+/* Accessible focus ring */
+button:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #e8c47a;
+  outline-offset: 2px;
+}
+
+/* Custom thin range slider for audio volume */
+input[type='range'].nativity-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: rgba(232, 196, 122, 0.25);
+  height: 4px;
+  border-radius: 9999px;
+}
+
+input[type='range'].nativity-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #e8c47a;
+  cursor: pointer;
+}
+
+input[type='range'].nativity-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  border: none;
+  background: #e8c47a;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
