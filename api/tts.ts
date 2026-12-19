@@ -4,6 +4,11 @@ import {
   type TtsResponseLike,
 } from '../src/nativity/ttsService';
 
+export const maxDuration = 60;
+export const config = {
+  maxDuration: 60,
+};
+
 /**
  * Vercel Serverless Function for POST /api/tts.
  */

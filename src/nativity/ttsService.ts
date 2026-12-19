@@ -32,9 +32,12 @@ const inflightRequests = new Map<string, Promise<Buffer>>();
  */
 export async function synthesizeSceneVoice(
   sceneId: NarrationSceneKey,
-  lang: 'en' | 'te'
+  lang: 'en' | 'te',
+  part?: number
 ): Promise<Buffer> {
-  const cacheKey = `${sceneId}:${lang}`;
+  const lines = SCENE_NARRATIONS[sceneId][lang];
+  const hasPart = typeof part === 'number';
+  const cacheKey = hasPart ? `${sceneId}:${lang}:${part}` : `${sceneId}:${lang}`;
   const cached = audioCache.get(cacheKey);
   if (cached) return cached;
 
@@ -42,8 +45,7 @@ export async function synthesizeSceneVoice(
   if (existing) return existing;
 
   const task = (async () => {
-    const lines = SCENE_NARRATIONS[sceneId][lang];
-    const scriptText = lines.join(' ');
+    const scriptText = hasPart ? lines[part] : lines.join(' ');
 
     const style =
       lang === 'te'
@@ -137,9 +139,10 @@ export async function handleTtsRequest(
   try {
     const rawBody =
       typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-    const { sceneId, lang } = (rawBody ?? {}) as {
+    const { sceneId, lang, part } = (rawBody ?? {}) as {
       sceneId?: unknown;
       lang?: unknown;
+      part?: unknown;
     };
 
     if (
@@ -151,6 +154,21 @@ export async function handleTtsRequest(
       return;
     }
 
+    const lines = SCENE_NARRATIONS[sceneId as NarrationSceneKey][lang];
+    let parsedPart: number | undefined;
+    if (part !== undefined && part !== null) {
+      if (
+        typeof part !== 'number' ||
+        !Number.isInteger(part) ||
+        part < 0 ||
+        part >= lines.length
+      ) {
+        res.status(400).json({ error: 'Invalid narration part index.' });
+        return;
+      }
+      parsedPart = part;
+    }
+
     if (!process.env.GEMINI_API_KEY) {
       res
         .status(503)
@@ -160,7 +178,8 @@ export async function handleTtsRequest(
 
     const wavBuffer = await synthesizeSceneVoice(
       sceneId as NarrationSceneKey,
-      lang
+      lang,
+      parsedPart
     );
     res.setHeader('Content-Type', 'audio/wav');
     res.setHeader('Cache-Control', 'public, max-age=86400');

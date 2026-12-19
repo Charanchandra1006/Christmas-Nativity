@@ -132,6 +132,7 @@ export default function App() {
   useEffect(() => {
     // Stop any currently playing narration cleanly
     if (voiceAudioRef.current) {
+      voiceAudioRef.current.onended = null;
       voiceAudioRef.current.pause();
       voiceAudioRef.current.currentTime = 0;
     }
@@ -144,12 +145,92 @@ export default function App() {
 
     const controller = new AbortController();
     let cancelled = false;
-    const cacheKey = `${currentScene.id}:${narrationLang}`;
+    const lines =
+      narrationLang === 'te' ? currentScene.narrationTe : currentScene.narration;
+    const totalParts = Math.max(1, lines.length);
 
-    const playWavUrl = (url: string) => {
+    const fetchPartUrl = async (partIdx: number): Promise<string> => {
+      const partKey = `${currentScene.id}:${narrationLang}:${partIdx}`;
+      const cachedUrl = voiceUrlCacheRef.current.get(partKey);
+      if (cachedUrl) return cachedUrl;
+
+      const res = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sceneId: currentScene.id,
+          lang: narrationLang,
+          part: partIdx,
+        }),
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        let errMsg = `Voice service error (HTTP ${res.status}).`;
+        try {
+          const text = await res.text();
+          try {
+            const payload = JSON.parse(text);
+            if (payload?.error) errMsg = payload.error;
+          } catch {
+            if (res.status === 504) {
+              errMsg = 'Voice generation timed out on server (HTTP 504). Tap Listen to retry.';
+            } else if (res.status === 404) {
+              errMsg = 'Voice endpoint (/api/tts) was not found (HTTP 404).';
+            } else if (text && text.length < 160 && !text.trim().startsWith('<')) {
+              errMsg = `Voice error (${res.status}): ${text.trim()}`;
+            }
+          }
+        } catch {
+          // Keep HTTP status message
+        }
+        throw new Error(errMsg);
+      }
+
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      voiceUrlCacheRef.current.set(partKey, objectUrl);
+      return objectUrl;
+    };
+
+    const playPartSequence = async (partIdx: number) => {
+      if (cancelled || partIdx >= totalParts) return;
+
+      const partKey = `${currentScene.id}:${narrationLang}:${partIdx}`;
+      if (!voiceUrlCacheRef.current.has(partKey)) {
+        setVoiceLoading(true);
+      }
+
+      const url = await fetchPartUrl(partIdx);
       if (cancelled) return;
+      setVoiceLoading(false);
+
+      // Prefetch the next part in the background while the current part plays
+      let nextPromise: Promise<string> | null = null;
+      if (partIdx + 1 < totalParts) {
+        nextPromise = fetchPartUrl(partIdx + 1).catch(() => '');
+      }
+
       const audio = voiceAudioRef.current ?? new Audio();
       voiceAudioRef.current = audio;
+      audio.onended = () => {
+        if (cancelled) return;
+        if (partIdx + 1 < totalParts) {
+          void (async () => {
+            if (nextPromise) await nextPromise;
+            if (!cancelled) {
+              await playPartSequence(partIdx + 1).catch((err: unknown) => {
+                if (!cancelled && !(err instanceof DOMException && err.name === 'AbortError')) {
+                  setVoiceLoading(false);
+                  setVoiceNotice(
+                    err instanceof Error ? err.message : 'Unable to play voice narration.'
+                  );
+                }
+              });
+            }
+          })();
+        }
+      };
       audio.src = url;
       audio.volume = Math.min(1, Math.max(0.3, volume));
       audio.play().catch(() => {
@@ -165,42 +246,8 @@ export default function App() {
 
     const run = async () => {
       setVoiceNotice(null);
-      const cachedUrl = voiceUrlCacheRef.current.get(cacheKey);
-      if (cachedUrl) {
-        setVoiceLoading(false);
-        playWavUrl(cachedUrl);
-        return;
-      }
-
-      setVoiceLoading(true);
       try {
-        const res = await fetch('/api/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            sceneId: currentScene.id,
-            lang: narrationLang,
-          }),
-          signal: controller.signal,
-        });
-
-        if (!res.ok) {
-          let errMsg = 'Unable to load voice narration right now.';
-          try {
-            const payload = await res.json();
-            if (payload?.error) errMsg = payload.error;
-          } catch {
-            // Keep default message
-          }
-          throw new Error(errMsg);
-        }
-
-        const blob = await res.blob();
-        if (cancelled) return;
-        const objectUrl = URL.createObjectURL(blob);
-        voiceUrlCacheRef.current.set(cacheKey, objectUrl);
-        setVoiceLoading(false);
-        playWavUrl(objectUrl);
+        await playPartSequence(0);
       } catch (err: unknown) {
         if (cancelled || (err instanceof DOMException && err.name === 'AbortError')) {
           return;
@@ -218,6 +265,7 @@ export default function App() {
       cancelled = true;
       controller.abort();
       if (voiceAudioRef.current) {
+        voiceAudioRef.current.onended = null;
         voiceAudioRef.current.pause();
       }
     };
